@@ -1,116 +1,71 @@
-# Adaptive-QoS-Routing-Engine
+# Adaptive QoS Routing Engine
 
+![CI](https://github.com/MaysamWazin/Adaptive-QoS-Routing-Engine/actions/workflows/ci.yml/badge.svg)
 
-A desktop-based simulation tool for solving the multi-constraint QoS routing problem using different optimization algorithms.
+A desktop simulation tool for the **multi-constraint QoS routing problem**: find a path from S to D in a
+250-node / 12,452-link network that balances **delay**, **reliability** and **resource usage** while respecting a
+**bandwidth demand**. Three search approaches are implemented and compared against the exact optimum:
 
-The application allows you to load a network topology from CSV files, select routing parameters, and compute optimal paths based on delay, reliability, and bandwidth constraints.
+- **Genetic Algorithm** – random-walk initial paths, path-aware crossover, segment-reset mutation, fitness sharing
+- **Ant Colony Optimization** – Ant System with elitist pheromone update, heuristic η = 1 / edge cost
+- **Q-Learning** – tabular reinforcement learning with ε-greedy exploration (reward = −edge cost)
 
-# Overview
+*Computer Networks course project (team of 8). The algorithms were required to work without shortest-path methods.*
 
-In real networks, routing decisions are not based on a single metric. This project focuses on finding paths that balance:
+## Cost model
+For a path P with weights (w_d, w_r, w_b):
 
-Delay (latency)
-Reliability
-Bandwidth (resource cost)
+```
+delay       = Σ link delay + Σ processing delay of intermediate nodes
+reliability = Σ −log(link reliability) + Σ −log(node reliability)     (product of reliabilities → sum of logs)
+resources   = Σ 1000 / link bandwidth
+cost(P)     = w_d·delay + w_r·reliability + w_b·resources
+```
+Links with less capacity than the requested bandwidth are excluded (the demand is a hard constraint).
 
-The system computes a combined cost function and searches for efficient paths under these competing constraints.
+## Benchmark: how close do the heuristics get to the optimum?
+Because the cost is additive along the path, the true optimum can be computed with Dijkstra on an adjusted
+per-link weight. Dijkstra is **not** used by the routing algorithms – only as a reference in `benchmark.py`.
 
-# Features
-Multi-objective QoS routing (delay, reliability, bandwidth)
-Multiple algorithm support:
-Genetic Algorithm (GA)
-Ant Colony Optimization (ACO)
-Q-Learning (Reinforcement Learning)
-Demand-aware routing (bandwidth constraints)
-Interactive desktop UI (PyQt5)
-Real-time graph visualization
-Scenario-based routing using CSV datasets
-# How it works
-Graph Model
-Nodes and edges are loaded from CSV files
-Each edge includes:
-delay
-bandwidth
-reliability
-Each node includes:
-processing delay
-reliability
-# Cost Function
+All 30 demand scenarios, equal weights, seed 0 (`python benchmark.py`):
 
-Routing decisions are based on a weighted cost:
+| Algorithm | Valid paths | Found the optimum | Mean gap to optimum | Worst gap | Mean time |
+|---|---|---|---|---|---|
+| Genetic Algorithm | 30 / 30 | 12 | 26.4 % | 127.8 % | 3.0 s |
+| Ant Colony Optimization | 30 / 30 | 7 | 45.9 % | 245.7 % | 1.9 s |
+| **Q-Learning** | 30 / 30 | **17** | **4.7 %** | 37.1 % | 1.9 s |
 
-Delay (edge + node processing)
-Reliability (log-based penalty)
-Resource cost (inverse bandwidth)
+### What this shows
+- **Q-Learning** comes closest: learning per-node values propagates information about the whole route, so it
+  finds the optimum in more than half the cases.
+- **GA** suffers from random-walk initial paths that are long; crossover/mutation improve them only slowly.
+- **ACO** with these parameters converges early to mediocre routes (pheromone dominates exploration).
+- **Most important lesson:** for an *additive* cost, an exact algorithm is both optimal and orders of magnitude
+  faster. Metaheuristics become worthwhile when the objective is not additive – e.g. bottleneck constraints,
+  Pareto fronts over several objectives, or link states that change while routing.
 
-Weights can be adjusted dynamically from the UI.
-
-# Algorithms
-Genetic Algorithm (GA)
-Population-based search using crossover and mutation
-Uses random-walk path generation (no shortest path bias)
-Includes fitness sharing to reduce duplicates
-Ant Colony Optimization (ACO)
-Probabilistic path construction based on pheromone + heuristic
-Uses cost-based heuristic (1 / edge cost)
-Includes evaporation and elitist updates
-Q-Learning
-Reinforcement learning approach
-Learns optimal routing policy through episodes
-Uses epsilon-greedy exploration
-# User Interface
-
-The application provides a GUI where you can:
-
-Select source (S) and destination (D)
-Choose routing algorithm
-Adjust weight parameters
-Set bandwidth demand manually or via scenario
-Run the algorithm and visualize the path
-
-The resulting path is highlighted on the network graph.
-Input Files
-
-# The system expects three CSV files:
-
-NodeData.csv → node properties
-EdgeData.csv → link properties
-DemandData.csv → traffic scenarios
-
-All files should use ; as separator.
-
-# Running the Project
-
-Clone the repository:
-
-git clone https://github.com/MaysamWazin/adaptive-qos-routing-engine.git
-cd adaptive-qos-routing-engine
-
-Install dependencies:
-
+## Run
+```bash
+python -m venv venv
+venv\Scripts\activate          # Linux/macOS: source venv/bin/activate
 pip install -r requirements.txt
 
-Run the application:
+python main.py                 # GUI: choose S, D, scenario, algorithm and weights, see the path on the graph
+python benchmark.py            # compare algorithms with the optimum (≈ 4 minutes)
+python benchmark.py --weights 0.6 0.2 0.2 --runs 3
+pytest -q                      # unit tests (no GUI needed)
+```
 
-python main.py
-Dependencies
-Python 3.9+
-PyQt5
-NetworkX
-NumPy
-Pandas
-Matplotlib
-Notes
-This is a simulation tool, not a production routing system
-No classical shortest-path algorithms (like Dijkstra) are used
-Focus is on heuristic and learning-based routing approaches
-Project Context
+## Project structure
+```
+qos_core.py     graph loading, path metrics, GA / ACO / Q-Learning (no GUI dependencies)
+main.py         PyQt5 desktop interface with matplotlib graph view
+benchmark.py    optimality-gap evaluation against an exact reference
+NodeData.csv / EdgeData.csv / DemandData.csv   network topology and 30 demand scenarios (';' separated)
+tests/          unit tests on a small hand-made graph
+```
 
-Developed as a Computer Networks course project, with emphasis on:
-
-algorithm design
-system integration
-interactive visualization
-License
-
-MIT License
+## Possible extensions
+- Tune ACO (β, ρ, number of ants) and GA (initial population from shorter random walks) using the benchmark.
+- Dynamic scenarios: fail links during the simulation and measure how quickly each algorithm re-routes.
+- Multi-objective version returning a Pareto front instead of a single weighted cost.

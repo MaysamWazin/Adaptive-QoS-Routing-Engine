@@ -1,0 +1,23 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install (core only - the PyQt5 GUI is not needed for tests)
+        run: pip install pandas networkx pytest bandit
+      - name: Tests
+        run: pytest -q
+      - name: Quick benchmark (3 scenarios)
+        run: python benchmark.py --limit 3
+      - name: Security lint (Bandit)
+        run: bandit -q -r . -x ./tests
